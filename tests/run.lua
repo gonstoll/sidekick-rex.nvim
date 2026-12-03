@@ -90,7 +90,7 @@ end
 local S, AGENT = "session:test", "block:agent"
 
 -- Outside Rex nothing may register, so must run before Rex's env is set
-vim.env.REX_SESSION = nil
+vim.env.REX_SESSION, vim.env.REX_BLOCK = nil, nil
 require("sidekick-rex").setup()
 local Session = require("sidekick.cli.session")
 test("registers nothing outside Rex", function()
@@ -98,8 +98,11 @@ test("registers nothing outside Rex", function()
     eq(require("sidekick-rex").did_setup, false, "did_setup")
 end)
 
-vim.env.REX_SESSION = S
+-- Rex 0.1.0-preview.23 and later set only REX_BLOCK, which must be enough to
+-- register. The tests below then run as in older Rex, unless they say otherwise.
+vim.env.REX_BLOCK = "block:nvim"
 require("sidekick-rex").setup()
+vim.env.REX_SESSION = S
 require("sidekick").setup({
     nes = {enabled = false},
     cli = {
@@ -417,6 +420,67 @@ test("detach leaves the agent running", function()
     eq(vim.tbl_filter(function(call)
         return call[1] ~= "block" -- the liveness check
     end, calls()), {}, "calls besides liveness checks")
+end)
+
+local blocks = 0
+
+--- Runs `fn` as in Rex 0.1.0-preview.23 and later, which set REX_BLOCK but not
+--- REX_SESSION. Each call is in a block the backend hasn't asked Rex about yet.
+---@param fn fun()
+local function new_rex(fn)
+    local saved = {session = vim.env.REX_SESSION, block = vim.env.REX_BLOCK}
+    blocks = blocks + 1
+    vim.env.REX_SESSION, vim.env.REX_BLOCK = nil, "block:nvim" .. blocks
+    local ok, err = pcall(fn)
+    vim.env.REX_SESSION, vim.env.REX_BLOCK = saved.session, saved.block
+    if not ok then
+        error(err, 0)
+    end
+end
+
+test("without REX_SESSION, starts in the session that holds Neovim's block", function()
+    new_rex(function()
+        fixture("whoami.json", {session_id = "session:mine", block_id = vim.env.REX_BLOCK})
+        new_session():start()
+        eq(api_params("session.list_blocks"), {session_id = "session:mine"}, "label lookup")
+        eq(vim.list_slice(find({"run"}), 1, 3), {"run", "-s", "session:mine"}, "run")
+        eq(find({"window", "rename"}), {"window", "rename", "-s", "session:mine", "window:new", "sleeper"}, "rename")
+    end)
+end)
+
+test("without REX_SESSION, asks Rex for the session once", function()
+    new_rex(function()
+        fixture("whoami.json", {session_id = "session:mine"})
+        new_session()
+        new_session()
+        eq(#vim.tbl_filter(function(call)
+            return call[1] == "whoami"
+        end, calls()), 1, "whoami calls")
+    end)
+end)
+
+test("without REX_SESSION, focus only switches sessions for an agent in another one", function()
+    new_rex(function()
+        fixture("whoami.json", {session_id = "session:mine"})
+        new_session(AGENT):focus()
+        eq(api_params("session.focus_block"), {session_id = "session:mine", block_id = AGENT}, "focus")
+        eq(find({"do", "session.select"}), nil, "select in Neovim's session")
+        local other = new_session(AGENT)
+        other.rex_session_id = "session:other"
+        other:focus()
+        eq(find({"do", "session.select"}), {"do", "session.select", "session_id=session:other"}, "select")
+    end)
+end)
+
+test("without REX_SESSION, doesn't start when Rex can't name the session", function()
+    new_rex(function()
+        new_session():start()
+        eq(find({"run"}), nil, "run")
+        assert(vim.wait(500, function()
+            return #errors() > 0
+        end), "no error, notes: " .. vim.inspect(notes))
+        eq(errors()[1].msg, "Can't find the Rex session Neovim runs in", "error")
+    end)
 end)
 
 vim.fn.delete(fake, "rf")
