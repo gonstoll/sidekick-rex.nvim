@@ -20,5 +20,6 @@ case "$1 $2 $3" in
 "do -e "*) answer list.json '[]' ;;
 "api call session.list_blocks") answer blocks.json '{"blocks":[]}' ;;
 "block call "*) answer process.json '{"child":{"pid":1},"last_exit":null}' ;;
+"whoami "*) answer whoami.json '{}' ;;
 *) printf '{}' ;;
 esac

@@ -65,9 +65,31 @@ local function api(method, params, opts)
     return decode(rex({"api", "call", method, vim.json.encode(params)}, opts))
 end
 
+local resolved = {} ---@type table<string, string|false>
+
+-- The Rex session Neovim runs in. Rex 0.1.0-preview.23 and later no longer set
+-- REX_SESSION, only REX_BLOCK. `rex -s` accepts a block ID in place of a
+-- session ID, but the API calls here don't, so ask Rex which session holds
+-- Neovim's block. That answer can't change, so it's asked once per block.
+---@return string?
+local function current_session()
+    if vim.env.REX_SESSION then
+        return vim.env.REX_SESSION
+    end
+    local block = vim.env.REX_BLOCK
+    if not block then
+        return
+    end
+    if resolved[block] == nil then
+        local me = decode(rex({"whoami", "--json"}, {notify = false}))
+        resolved[block] = me and me.session_id or false
+    end
+    return resolved[block] or nil
+end
+
 function M:init()
     if not self.started then
-        self.rex_session_id = vim.env.REX_SESSION
+        self.rex_session_id = current_session()
         self.mux_session = self.rex_session_id
     end
 end
@@ -111,6 +133,10 @@ end
 
 ---@return sidekick.cli.terminal.Cmd?
 function M:start()
+    if not self.rex_session_id then
+        Util.error("Can't find the Rex session Neovim runs in")
+        return
+    end
     local label = self:label()
     local split = Config.cli.mux.create == "split"
     local cmd = {"run", "-s", self.rex_session_id, "-c", self.cwd, "--label", label, "--focus=false", "--json"}
@@ -212,7 +238,7 @@ end
 -- Switches Rex to the agent's tab
 function M:focus()
     api("session.focus_block", {session_id = self.rex_session_id, block_id = self.rex_block_id}, {notify = true})
-    if self.rex_session_id ~= vim.env.REX_SESSION then
+    if self.rex_session_id ~= current_session() then
         -- The agent lives in another session, so the app has to switch to it too
         rex({"do", "session.select", "session_id=" .. self.rex_session_id})
     end

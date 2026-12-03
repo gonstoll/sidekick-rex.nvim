@@ -11,7 +11,7 @@ and send text to it like any other session.
 ## Requirements
 
 - [Rex](https://www.superlogical.com), with the `rex` CLI on your `PATH`
-- Neovim started inside Rex, so `$REX_SESSION` is set
+- Neovim started inside Rex, so `$REX_BLOCK` is set
 - [sidekick.nvim](https://github.com/folke/sidekick.nvim)
 - Tested on Neovim 0.12
 
@@ -28,7 +28,7 @@ and send text to it like any other session.
       mux = {
         enabled = true,
         -- "rex" is only a valid backend inside Rex
-        backend = vim.env.REX_SESSION and "rex" or "tmux",
+        backend = vim.env.REX_BLOCK and "rex" or "tmux",
       },
     },
   },
@@ -55,7 +55,7 @@ require("sidekick").setup({
     mux = {
       enabled = true,
       -- "rex" is only a valid backend inside Rex
-      backend = vim.env.REX_SESSION and "rex" or "tmux",
+      backend = vim.env.REX_BLOCK and "rex" or "tmux",
     },
   },
 })
@@ -71,7 +71,7 @@ sidekick-rex has no options of its own. Two things matter:
   accept `"rex"`.
 - **Only pick `"rex"` inside Rex.** Outside Rex, `setup()` does nothing, so
   sidekick would reject `"rex"` and fail to start agents. The
-  `vim.env.REX_SESSION and "rex" or "tmux"` line above keeps the same config
+  `vim.env.REX_BLOCK and "rex" or "tmux"` line above keeps the same config
   working in any terminal.
 
 ## Behavior
